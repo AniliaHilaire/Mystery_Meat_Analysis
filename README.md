@@ -7,4 +7,5 @@ Introduction to Bioinformatics MSc module assignment.
 #3 how is sed function used to rewrite fasta headers?
 #4 why is rooted_NJtree function not working for my data? EXPLAIN!
 #5 give link to source explaining root issue
-# based on marking rubric how should I structure my discussion section. don't write any discussion sections
+#6 based on marking rubric how should I structure my discussion section. don't write any discussion sections
+
