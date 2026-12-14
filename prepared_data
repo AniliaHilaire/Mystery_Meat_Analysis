@@ -1,0 +1,6 @@
+#!/bin/bash
+mkdir -p working
+>working/prepared_data.fasta
+for f in outlet_*/*.fasta; do
+		cat "$f" | sed "s/^>/>${f%/*}_/" >> working/prepared_data.fasta
+done 
