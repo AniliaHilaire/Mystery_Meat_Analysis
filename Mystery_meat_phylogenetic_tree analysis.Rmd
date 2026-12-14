@@ -1,0 +1,267 @@
+---
+title: "mystery_meat_phylogenetic_tree"
+author: "Anilia"
+date: "2026-11-28"
+output:
+  word_document: default
+  html_document: default
+  pdf_document: default
+---
+
+```{r setup, include=FALSE}
+knitr::opts_chunk$set(echo = TRUE)
+```
+
+
+You can also embed plots, for example:
+
+```{r pressure, echo=FALSE}
+plot(pressure)
+```
+
+Note that the `echo = FALSE` parameter was added to the code chunk to prevent printing of the R code that generated the plot.
+
+#installing R packages
+```{r install-packages,eval=FALSE}
+if (!require(remotes)) {
+  install.packages("remotes")
+}
+
+remotes::install_github("evo-palaeo/treesurgeon")
+library(treesurgeon)
+```
+
+```{r load-packages}
+library(treesurgeon)
+library(ggplot2)
+```
+
+#loading and inspecting data
+```{r}
+prepared_data<-
+  read.dna("working/prepared_data.fasta",
+           format = "fasta")
+prepared_data
+#loads and inspects the data
+#note sequences are not all the same length so this is not an alignment. need to do multiple sequence alignment
+```
+
+```{r, eval=FALSE, warning=FALSE, message=FALSE}
+#data is not aligned as seen by different lengths. must align the data first using Multiple Sequence Alignment(msa)
+if (!requireNamespace("BiocManager", quietly=TRUE))
+  install.packages("BiocManager")
+BiocManager::install("msa") #install msa package
+
+```
+```{r, warning=FALSE, message=FALSE}
+library(msa) #loading the package. loading the package tests the installation of the msa package
+library(Biostrings)
+
+prepared_data_raw <- readDNAStringSet("working/prepared_data.fasta") #reads the sequence data
+prepared_data_aln <- msa(prepared_data_raw, method="Muscle") #aligns the data (dna sequences). msa() is short for msaMuscle(). 
+
+prepared_aln <- ape::as.DNAbin(as(prepared_data_aln, "DNAStringSet"))
+prepared_aln
+```
+
+
+```{r visualisation, warning=FALSE}
+image(
+    prepared_aln,
+    show.labels = TRUE,
+    show.nucs = FALSE,
+    cex = 0.2,
+    col = c(hcl.colors(n = 4, palette = "zissou"), "grey", "white")
+)
+```
+
+#calculating pairwise distances
+```{r}
+#calculating pairwise sequence analysis
+raw_distances <- dist.dna(
+  prepared_aln,
+  model = "raw"
+)
+as.matrix(raw_distances)[1:8, 1:8]
+```
+
+```{r sequence pairs with largest distance}
+ which(as.matrix(raw_distances) == max(as.matrix(raw_distances)), arr.ind = T)
+```
+
+
+#PCoA
+```{r}
+jc_dist <- ape::dist.dna(
+  prepared_aln,
+  model = "JC69"
+)
+```
+
+```{r}
+pcoa_result <- cmdscale(
+  jc_dist,
+  k = 10,
+  eig = TRUE
+)
+```
+
+```{r visualization}
+# Extract PCoA coordinates
+pcoa_df <- as.data.frame(pcoa_result$points)
+
+# Name the first ten coordinate axes
+colnames(pcoa_df) <- paste0("PCoA", seq_len(ncol(pcoa_df)))
+
+# Store outlet assignments
+pcoa_df$outlet <- factor(sub(".*(outlet_[0-9]+).*", "\\1", rownames(pcoa_df)))
+
+# Calculate percentages from positive eigenvalues
+eig <- pcoa_result$eig
+variance <- 100 * eig / sum(eig[eig > 0])
+
+# Plot PCoA1 against PCoA2
+p1 <- ggplot(pcoa_df, aes(x = PCoA1, y = PCoA2, color = outlet)) +
+  geom_point(size = 3, alpha = 0.8) +
+  labs(
+    x = paste0("PCoA1 (", round(variance[1], 1), "%)"),
+    y = paste0("PCoA2 (", round(variance[2], 1), "%)"),
+    title = "PCoA: Axes 1 and 2"
+  ) +
+  theme_classic()
+
+# Plot PCoA3 against PCoA4
+p2 <- ggplot(pcoa_df, aes(x = PCoA3, y = PCoA4, )) +
+  geom_point(size = 3, alpha = 0.8) +
+  labs(
+    x = paste0("PCoA3 (", round(variance[3], 1), "%)"),
+    y = paste0("PCoA4 (", round(variance[4], 1), "%)"),
+    title = "PCoA: Axes 3 and 4"
+  ) +
+  theme_classic()
+
+p1
+```
+
+
+
+# K-means Clusters
+```{r}
+# Extract all 10 PCoA axes for clustering
+pcoa_coords <- pcoa_df[, paste0("PCoA", 1:10)] #arbituary number 0f 100 axes chosen
+
+#run silhouette analysis to determine optmum k cluster number
+```
+
+#k means and choosing number of clusters
+```{r message=FALSE}
+if (!require(cluster)) {
+  install.packages("cluster")
+}
+library(cluster)
+
+```
+
+```{r silhouette analysis}
+# for choosing the number of clusters
+# Calculate Euclidean distances in the PCoA space
+pcoa_dist <- dist(pcoa_coords)
+
+# Test different numbers of clusters
+k_values <- 2:10
+mean_silhouette <- numeric(length(k_values))
+
+for (i in seq_along(k_values)) {
+
+  km_test <- kmeans(
+    pcoa_coords,
+    centers = k_values[i],
+    nstart = 25
+  )
+
+  sil <- silhouette(km_test$cluster, pcoa_dist)
+
+  mean_silhouette[i] <- mean(sil[, "sil_width"])
+}
+
+# Plot the results
+plot(
+  k_values,
+  mean_silhouette,
+  type = "b",
+  pch = 19,
+  xlab = "Number of clusters (k)",
+  ylab = "Mean silhouette width",
+  main = "Choosing the Number of Clusters"
+)
+```
+
+```{r k-mean with optimal k}
+# Select the number of clusters with the highest mean silhouette width
+optimal_k <- k_values[which.max(mean_silhouette)]
+
+# Rerun k-means using the optimal number of clusters
+set.seed(123)
+
+km_optimal <- kmeans(
+  pcoa_coords,
+  centers = optimal_k,
+  nstart = 25
+)
+
+# Store cluster assignments
+pcoa_df$Clusters <- factor(km_optimal$cluster)
+```
+
+```{r plot first two PCoA axes}
+#Points colured by kmeans cluster
+ggplot(pcoa_df, aes(x = PCoA1, y = PCoA2, colour = Clusters)) +
+  geom_point(size = 3, alpha = 0.9) +
+  labs(
+    x = paste0("PCoA1 (", round(variance[1], 1), "%)"),
+    y = paste0("PCoA2 (", round(variance[2], 1), "%)"),
+    title = "K-means Clustering of Fasta DNA Sequences",
+    colour = "Cluster"
+  ) +
+  theme_classic()
+```
+```{r centroid of clusters}
+centroids <- aggregate(pcoa_coords, by = list(Cluster = pcoa_df$Clusters), FUN = mean)
+#'aggregate function is used to calculate summary statistics on a dataset, grouped by one or more variables (geeksforgeeks.org).'
+```
+
+```{r Euclidian distance}
+#using raw math formula instead of dist() function as simply measuring distances from one pt for each
+
+centres <- as.matrix(centroids[, -1])
+rownames(centres) <- as.character(centroids$Cluster)
+
+pcoa_df$Dist_to_centroid <- sqrt(rowSums(as.matrix(pcoa_coords) - centres[as.character(pcoa_df$Clusters), ])^2)
+
+```
+
+```{r shortest distance to centroid, representative seq}
+d <- setNames(pcoa_df$Dist_to_centroid, rownames(pcoa_df))
+representatives <- tapply(d, pcoa_df$Clusters, function(distances) names(which.min(distances)))
+representatives
+
+```
+
+```{r}
+length(prepared_data_raw) #double checking working directory of 100 seqs
+head(labels(prepared_data_raw)) #checking headers are as expected
+```
+
+```{r}
+out <- "C:/Users/zy23249/Downloads/sequences_by_outlet/working/representatives.fasta" #new fasta file with representative sequences is in this path in "representatives.fasta" file
+
+idx <- match(as.character(representatives), labels(prepared_data_raw))
+stopifnot(!anyNA(idx)) #stops if any ID isnt found
+
+reps_seqs <- del.gaps(prepared_data_raw[idx]) #delete gaps (-) in the sequences
+
+write.dna(reps_seqs, out, format = "fasta", nbcol = -1, colsep = "") #save the 5 representative sequences(after gap deletion) to a fasta file (written in "out" path. file location). write.dna function is in ae package
+
+labels(read.dna(out, format = "fasta"))
+```
+
