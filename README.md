@@ -7,7 +7,7 @@ Other plausibly implicated food outlet: outlet two
 Moderate confidence that Staphylococcus bacteria is the responsible bacteria for the food poisoning. 
 
 ## Pipeline
-1. DNA sequences alignment via MUSCLE msa package in R
+1. DNA sequences alignment via MUSCLE msa package in RStudio
 2. PCoA and k-means clustering analyses (silhouette analysis, k = 5), in R
 3. translation to protein sequences and ORF selection with Biopython
 4. BLASTp: ORF validation and reference sequences & outgroup sequence selection for phylogenetic tree construction
